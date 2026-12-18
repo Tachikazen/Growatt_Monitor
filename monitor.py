@@ -9,30 +9,15 @@ import growattServer
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-# Token Telegram (prelevati dai Secrets)
+# Token Telegram e Growatt (prelevati dai Secrets)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+GROWATT_API_TOKEN = os.getenv("GROWATT_API_TOKEN")
 
-ACCOUNTS = [
-    {
-        "label": "Impianto 1",
-        "user": os.getenv("GROWATT_USER_1"),
-        "pass": os.getenv("GROWATT_PASS_1")
-    },
-    {
-        "label": "Impianto 2",
-        "user": os.getenv("GROWATT_USER_2"),
-        "pass": os.getenv("GROWATT_PASS_2")
-    }
-]
-
-# Parametri Economici di Default (modificabili liberamente)
-PRICE_KWH_SAVED = float(os.getenv("PRICE_KWH_SAVED", "0.25"))  # Risparmio in bolletta (€/kWh autoconsumato)
-PRICE_KWH_GRID = float(os.getenv("PRICE_KWH_GRID", "0.10"))    # Rimborso GSE / Ritiro Dedicato (€/kWh immesso)
-
-# Coordinate geografiche indicative per il meteo (Nord/Centro Italia)
-LATITUDE = float(os.getenv("LATITUDE", "45.46"))
-LONGITUDE = float(os.getenv("LONGITUDE", "9.19"))
+PRICE_KWH_SAVED = float(os.getenv("PRICE_KWH_SAVED", "0.25"))
+PRICE_KWH_GRID = float(os.getenv("PRICE_KWH_GRID", "0.10"))
+DEFAULT_LATITUDE = float(os.getenv("LATITUDE", "45.475"))
+DEFAULT_LONGITUDE = float(os.getenv("LONGITUDE", "11.898"))
 
 STATE_FILE = "state.json"
 TZ_ROME = ZoneInfo("Europe/Rome")
@@ -69,14 +54,6 @@ MONTH_NAMES_IT = {
     9: "Settembre", 10: "Ottobre", 11: "Novembre", 12: "Dicembre"
 }
 
-CUSTOM_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept": "application/json, text/javascript, */*; q=0.01",
-    "Accept-Language": "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Origin": "https://server.growatt.com",
-    "Referer": "https://server.growatt.com/login",
-    "X-Requested-With": "XMLHttpRequest"
-}
 
 def load_state() -> dict:
     if os.path.exists(STATE_FILE):
@@ -89,6 +66,7 @@ def load_state() -> dict:
             print(f"[-] Errore lettura {STATE_FILE}: {e}")
     return {}
 
+
 def save_state(state: dict):
     try:
         with open(STATE_FILE, "w", encoding="utf-8") as f:
@@ -96,6 +74,7 @@ def save_state(state: dict):
         print(f"[+] Stato salvato in {STATE_FILE}.")
     except Exception as e:
         print(f"[-] Errore salvataggio {STATE_FILE}: {e}")
+
 
 def format_duration(seconds: float) -> str:
     mins = int(max(1, seconds // 60))
@@ -105,6 +84,7 @@ def format_duration(seconds: float) -> str:
         return f"{hours}h {rem_mins}m"
     return f"{mins} minuti"
 
+
 def get_italian_time_str(epoch_timestamp: float = None) -> str:
     if epoch_timestamp:
         dt = datetime.fromtimestamp(epoch_timestamp, tz=TZ_ROME)
@@ -112,13 +92,15 @@ def get_italian_time_str(epoch_timestamp: float = None) -> str:
         dt = datetime.now(TZ_ROME)
     return dt.strftime("%H:%M")
 
+
 def safe_float(val, default=0.0) -> float:
     try:
-        if val is None:
+        if val is None or val == "":
             return default
         return float(str(val).replace("W", "").replace("kW", "").replace("%", "").strip())
     except (ValueError, TypeError):
         return default
+
 
 def get_fault_description(fault_code) -> tuple:
     """Restituisce (Nome errore, Spiegazione dettagliata)"""
@@ -130,6 +112,7 @@ def get_fault_description(fault_code) -> tuple:
     if code_int in GROWATT_FAULT_CODES:
         return GROWATT_FAULT_CODES[code_int]
     return (f"Codice Guasto: {fault_code}", "Anomalia rilevata dall'inverter. Consultare il manuale tecnico Growatt.")
+
 
 def send_telegram(message: str, chat_id: str = None):
     target_chat = chat_id or TELEGRAM_CHAT_ID
@@ -152,18 +135,12 @@ def send_telegram(message: str, chat_id: str = None):
     except Exception as e:
         print(f"[-] Eccezione invio Telegram: {e}")
 
-def create_growatt_session():
-    api = growattServer.GrowattApi()
-    api.server_url = "https://server.growatt.com/"
-    api.session.headers.update(CUSTOM_HEADERS)
-    return api
 
-def get_solar_forecast():
-    """Recupera la previsione solare e meteo per domani da Open-Meteo"""
+def get_solar_forecast(lat: float, lon: float) -> str:
     try:
         url = (
             f"https://api.open-meteo.com/v1/forecast?"
-            f"latitude={LATITUDE}&longitude={LONGITUDE}&daily=weathercode,temperature_2m_max,sunshine_duration"
+            f"latitude={lat}&longitude={lon}&daily=weathercode,temperature_2m_max,sunshine_duration"
             f"&timezone=Europe%2FRome&forecast_days=2"
         )
         res = requests.get(url, timeout=10)
@@ -202,225 +179,217 @@ def get_solar_forecast():
         print(f"[-] Errore previsioni meteo: {e}")
         return ""
 
-def check_account(account_info: dict, is_daytime: bool, state: dict, live_data: list, daily_stats: list):
-    label = account_info["label"]
-    user = (account_info["user"] or "").strip()
-    password = (account_info["pass"] or "").strip()
 
-    print(f"\n==================== CONTROLLO {label} ====================")
-    if not user or not password:
-        print(f"[-] Credenziali mancanti per {label}.")
-        return
-
-    api = create_growatt_session()
-    try:
-        login_res = api.login(user, password)
-    except Exception as e:
-        print(f"[-] Errore login: {e}")
-        return
-
-    user_id = None
-    if isinstance(login_res, dict):
-        user_data = login_res.get("user")
-        if isinstance(user_data, dict):
-            user_id = user_data.get("id")
-        user_id = user_id or login_res.get("userId") or login_res.get("uid")
-
-    if not user_id:
-        print(f"[-] Login fallito per user {user}")
-        return
+def check_all_plants(api, is_daytime: bool, state: dict, live_data: list, daily_stats: list) -> tuple:
+    coords = (DEFAULT_LATITUDE, DEFAULT_LONGITUDE)
 
     try:
-        plant_list_res = api.plant_list(user_id)
-        plants = plant_list_res.get("data", []) if isinstance(plant_list_res, dict) else plant_list_res
+        plants_res = api.plant_list()
+        plants = plants_res.get("plants", []) if isinstance(plants_res, dict) else []
+    except growattServer.GrowattV1ApiError as e:
+        print(f"[-] Errore Growatt V1 plant_list ({e.error_code}): {e.error_msg}")
+        return coords
     except Exception as e:
-        print(f"[-] Errore lista impianti: {e}")
-        return
+        print(f"[-] Errore lettura lista impianti: {e}")
+        return coords
 
-    for plant in plants:
-        plant_id = str(plant.get("plantId") or plant.get("id"))
-        plant_name = plant.get("plantName", "Impianto")
+    for idx, plant in enumerate(plants, start=1):
+        plant_id = plant.get("plant_id")
+        plant_name = str(plant.get("name") or f"Impianto {idx}").strip()
+
+        if idx == 1 and plant.get("latitude") and plant.get("longitude"):
+            coords = (safe_float(plant.get("latitude"), DEFAULT_LATITUDE),
+                      safe_float(plant.get("longitude"), DEFAULT_LONGITUDE))
 
         try:
-            device_list = api.device_list(plant_id)
-            devices = device_list.get("data", []) if isinstance(device_list, dict) else device_list
-            if not isinstance(devices, list):
-                devices = [devices]
+            devs_res = api.device_list(plant_id)
+            devices = devs_res.get("devices", []) if isinstance(devs_res, dict) else []
+        except growattServer.GrowattV1ApiError as e:
+            print(f"[-] Errore device_list per {plant_name} ({e.error_code}): {e.error_msg}")
+            continue
+        except Exception as e:
+            print(f"[-] Errore device_list per {plant_name}: {e}")
+            continue
 
-            for dev in devices:
-                if not isinstance(dev, dict):
-                    continue
+        for dev in devices:
+            sn = dev.get("device_sn")
+            if not sn:
+                continue
 
-                sn = dev.get("deviceSn") or dev.get("sn")
-                dev_alias = dev.get("deviceAilas") or dev.get("deviceAlias") or sn
-                display_name = f"{label} ({plant_name}) - {dev_alias}"
+            display_name = f"Impianto {idx} ({plant_name}) - {sn}"
+            is_lost_dev = dev.get("lost")
+            is_offline = bool(is_lost_dev is True or str(is_lost_dev).lower() == "true")
+            dev_status = str(dev.get("status", "")).strip()
+            dev_type = dev.get("type")
 
-                is_lost_dev = dev.get("lost")
-                lost_from_list = (is_lost_dev is True or str(is_lost_dev).lower() == "true")
+            energy_data = {}
+            energy_ok = False
+            try:
+                if dev_type == 7:
+                    energy_data = api.min_energy(sn)
+                else:
+                    energy_data = api.sph_energy(sn)
+                energy_ok = isinstance(energy_data, dict) and bool(energy_data)
+            except growattServer.GrowattV1ApiError as e:
+                print(f"[-] Errore lettura energia {sn} ({e.error_code}): {e.error_msg}")
+                if e.error_code == 10012:
+                    print("[*] Limite frequenza 5 min raggiunto, salto questo ciclo per evitare falsi allarmi.")
+            except Exception as e:
+                print(f"[-] Eccezione lettura energia {sn}: {e}")
 
-                sys_status = {}
-                totals = {}
-                try:
-                    sys_status = api.mix_system_status(sn, plant_id)
-                except Exception as ex:
-                    print(f"[-] Errore mix_system_status per {sn}: {ex}")
+            # Nelle API V1 (sph_energy) le potenze sono già espresse in Watt!
+            ppv = safe_float(energy_data.get("ppv"))
+            ppv1 = safe_float(energy_data.get("ppv1"))
+            ppv2 = safe_float(energy_data.get("ppv2"))
+            solar_w = round(ppv if ppv > 0 else (ppv1 + ppv2), 1)
 
-                try:
-                    totals = api.mix_totals(sn, plant_id)
-                except Exception as ex:
-                    print(f"[-] Errore mix_totals per {sn}: {ex}")
+            p_grid_w = round(safe_float(energy_data.get("pacToGridTotal") or energy_data.get("pacToGridR")), 1)
+            p_load_w = round(safe_float(energy_data.get("plocalLoadTotal") or energy_data.get("plocalLoadR")), 1)
 
-                ppv_kw = safe_float(sys_status.get("ppv") or sys_status.get("storagePpv"))
-                p_pv1_kw = safe_float(sys_status.get("pPv1"))
-                p_pv2_kw = safe_float(sys_status.get("pPv2"))
-                solar_kw = ppv_kw if ppv_kw > 0 else (p_pv1_kw + p_pv2_kw)
-                solar_w = round(solar_kw * 1000.0, 1)
+            soc_raw = energy_data.get("soc") if energy_data.get("soc") is not None else energy_data.get("bmsSOC")
+            soc = safe_float(soc_raw) if soc_raw is not None else None
+            v_bat = round(safe_float(energy_data.get("vbat") or energy_data.get("bmsBatteryVolt")), 1)
 
-                p_grid_w = round(safe_float(sys_status.get("pactogrid")) * 1000.0, 1)
-                p_load_w = round(safe_float(sys_status.get("pLocalLoad")) * 1000.0, 1)
-                
-                soc_raw = sys_status.get("SOC") or dev.get("capacity")
-                soc = safe_float(soc_raw) if soc_raw is not None else None
-                v_bat = safe_float(sys_status.get("vBat"))
+            inv_status = str(energy_data.get("status") or dev_status or "").strip()
+            status_text = str(energy_data.get("statusText") or "").strip()
+            fault_code = energy_data.get("faultCode") or energy_data.get("errorCode") or 0
 
-                inv_status = str(sys_status.get("status") or dev.get("deviceStatus") or "").strip()
-                status_desc = str(sys_status.get("lost") or "").strip()
-                fault_code = sys_status.get("proPto") or dev.get("proPto") or 0
+            # Dati energetici odierni (kWh)
+            e_today = round(safe_float(energy_data.get("epvtoday") or energy_data.get("epvToday")), 2)
+            e_to_grid = round(safe_float(energy_data.get("etoGridToday")), 2)
+            e_self = safe_float(energy_data.get("eselftoday"))
+            if e_self == 0.0 and e_today > 0 and e_today >= e_to_grid:
+                e_self = round(e_today - e_to_grid, 2)
+            e_to_user = round(e_self, 2)
 
-                e_today = safe_float(totals.get("epvToday") or plant.get("todayEnergy") or dev.get("eToday"))
-                e_to_grid = safe_float(totals.get("etoGridToday"))
-                e_to_user = safe_float(totals.get("elocalLoadToday"))
-                e_charge = safe_float(totals.get("echargetoday") or dev.get("eChargeToday"))
-                e_discharge = safe_float(totals.get("edischarge1Today"))
+            e_charge = round(safe_float(energy_data.get("echarge1Today")), 2)
+            e_discharge = round(safe_float(energy_data.get("edischarge1Today")), 2)
 
-                if e_to_user == 0.0 and e_today > 0 and e_today >= e_to_grid:
-                    e_to_user = round(e_today - e_to_grid, 2)
+            if sn not in state:
+                state[sn] = {}
 
-                has_telemetry = bool(sys_status and (solar_w > 0 or p_load_w > 0 or p_grid_w > 0 or inv_status in ["1", "5", "normal"]))
-                is_offline = lost_from_list and not has_telemetry
+            if soc is not None and soc > 0 and not is_offline:
+                state[sn]["last_known_soc"] = soc
 
-                if sn not in state:
-                    state[sn] = {}
-                
-                if soc is not None and soc > 0:
-                    state[sn]["last_known_soc"] = soc
-
-                live_item = {
-                    "sn": sn,
-                    "label": display_name,
-                    "solar_w": solar_w,
-                    "p_grid_w": p_grid_w,
-                    "p_load_w": p_load_w,
-                    "soc": soc,
-                    "v_bat": v_bat,
-                    "e_today": e_today,
-                    "e_to_grid": e_to_grid,
-                    "e_to_user": e_to_user,
-                    "e_charge": e_charge,
-                    "e_discharge": e_discharge,
-                    "fault_code": fault_code,
-                    "inv_status": inv_status,
-                    "is_offline": is_offline,
-                    "last_known_soc": state[sn].get("last_known_soc")
-                }
-                live_data.append(live_item)
+            live_item = {
+                "sn": sn,
+                "label": display_name,
+                "solar_w": solar_w,
+                "p_grid_w": p_grid_w,
+                "p_load_w": p_load_w,
+                "soc": soc,
+                "v_bat": v_bat,
+                "e_today": e_today,
+                "e_to_grid": e_to_grid,
+                "e_to_user": e_to_user,
+                "e_charge": e_charge,
+                "e_discharge": e_discharge,
+                "fault_code": fault_code,
+                "inv_status": inv_status,
+                "is_offline": is_offline,
+                "last_known_soc": state[sn].get("last_known_soc")
+            }
+            live_data.append(live_item)
+            if energy_ok or is_offline:
                 daily_stats.append(live_item)
 
-                print(f"[+] {display_name}:")
-                print(f"    - Solare: {solar_w} W (P1: {round(p_pv1_kw*1000)}W, P2: {round(p_pv2_kw*1000)}W)")
-                print(f"    - Rete: {p_grid_w} W | Casa: {p_load_w} W | Batteria: {soc}% ({v_bat}V)")
-                print(f"    - Energia Oggi: {e_today} kWh (Rete: {e_to_grid} kWh, Casa: {e_to_user} kWh)")
-                print(f"    - Stato: '{inv_status}' ({status_desc}) | Guasto: {fault_code} | Lost: {lost_from_list}")
+            print(f"[+] {display_name}:")
+            print(f"    - Solare: {solar_w} W (P1: {ppv1}W, P2: {ppv2}W)")
+            print(f"    - Rete: {p_grid_w} W | Casa: {p_load_w} W | Batteria: {soc}% ({v_bat}V)")
+            print(f"    - Energia Oggi: {e_today} kWh (Rete: {e_to_grid} kWh, Autoconsumo: {e_to_user} kWh)")
+            print(f"    - Stato: '{inv_status}' ({status_text}) | Guasto: {fault_code} | Lost: {is_offline}")
 
-                inverter_state = state.get(sn, {})
-                was_in_error = inverter_state.get("in_error", False)
-                zero_count = inverter_state.get("zero_count", 0)
-                now_ts = time.time()
+            inverter_state = state.get(sn, {})
+            was_in_error = inverter_state.get("in_error", False)
+            zero_count = inverter_state.get("zero_count", 0)
+            now_ts = time.time()
 
-                current_error_type = None
-                current_error_title = ""
-                current_error_msg = ""
+            current_error_type = None
+            current_error_title = ""
+            current_error_msg = ""
 
-                if is_offline:
-                    current_error_type = "OFFLINE"
-                    current_error_title = "🚨 <b>ALLARME: INVERTER OFFLINE</b>"
-                    current_error_msg = "L'inverter non comunica con la rete o la sezione Storage è spenta."
+            if is_offline:
+                current_error_type = "OFFLINE"
+                current_error_title = "🚨 <b>ALLARME: INVERTER OFFLINE</b>"
+                current_error_msg = "L'inverter non comunica con la rete o la sezione Storage è spenta."
+                zero_count = 0
+            elif fault_code not in [0, "0", None, "", "00"]:
+                fault_name, fault_detail = get_fault_description(fault_code)
+                current_error_type = f"ERRORE {fault_code}"
+                current_error_title = f"⚠️ <b>ALLARME GUASTO: {fault_name} (Codice {fault_code})</b>"
+                current_error_msg = f"🛑 <b>Dettaglio Errore:</b>\n{fault_detail}"
+                zero_count = 0
+            elif inv_status == "3":
+                current_error_type = "ERRORE_BLOCCO"
+                current_error_title = "⚠️ <b>ALLARME: INVERTER IN BLOCCO / FAULT</b>"
+                current_error_msg = "L'inverter segnala uno stato interno di Fault (Status 3)."
+                zero_count = 0
+            elif energy_ok and is_daytime and solar_w == 0 and inv_status not in ["1", "5", "6", "Normal", "normal"]:
+                zero_count += 1
+                if zero_count >= 3:
+                    current_error_type = "PRODUZIONE_ZERO"
+                    current_error_title = "⚠️ <b>AVVISO: PRODUZIONE SOLARE A ZERO</b>"
+                    current_error_msg = f"Produzione solare ferma a 0 W in pieno giorno per oltre {zero_count * 10} minuti consecutivi."
+            else:
+                if energy_ok:
                     zero_count = 0
-                elif fault_code not in [0, "0", None, "", "00"]:
-                    fault_name, fault_detail = get_fault_description(fault_code)
-                    current_error_type = f"ERRORE {fault_code}"
-                    current_error_title = f"⚠️ <b>ALLARME GUASTO: {fault_name} (Codice {fault_code})</b>"
-                    current_error_msg = f"🛑 <b>Dettaglio Errore:</b>\n{fault_detail}"
-                    zero_count = 0
-                elif str(inv_status).strip() == "3":
-                    current_error_type = "GUASTO_INVERTER"
-                    current_error_title = "⚠️ <b>ALLARME GUASTO: INVERTER IN BLOCCO (Fault)</b>"
-                    current_error_msg = "L'inverter si trova in stato di errore/blocco interno (Status 3)."
-                    zero_count = 0
-                elif is_daytime and solar_w == 0 and inv_status not in ["1", "5", "Normal", "normal"]:
-                    zero_count += 1
-                    if zero_count >= 3:
-                        current_error_type = "PRODUZIONE_ZERO"
-                        current_error_title = "⚠️ <b>AVVISO: PRODUZIONE SOLARE A ZERO</b>"
-                        current_error_msg = f"Produzione solare ferma a 0 W in pieno giorno per oltre {zero_count * 10} minuti consecutivi."
+
+            if current_error_type:
+                if not was_in_error:
+                    state[sn].update({
+                        "in_error": True,
+                        "error_type": current_error_type,
+                        "start_ts": now_ts,
+                        "display_name": display_name,
+                        "zero_count": zero_count
+                    })
+                    start_time_str = get_italian_time_str(now_ts)
+                    send_telegram(
+                        f"{current_error_title}\n\n"
+                        f"📍 <b>{display_name}</b>\n"
+                        f"🔢 Seriale: <code>{sn}</code>\n\n"
+                        f"{current_error_msg}\n\n"
+                        f"⚡ Potenza Attuale: <b>{solar_w} W</b>\n"
+                        f"🕒 Inizio anomalia: <b>{start_time_str}</b>"
+                    )
                 else:
-                    zero_count = 0
+                    state[sn]["zero_count"] = zero_count
+                    dur_str = format_duration(now_ts - inverter_state.get("start_ts", now_ts))
+                    print(f"[-] {display_name} ancora in anomalia ({current_error_type}) da {dur_str}.")
+            else:
+                if was_in_error and (energy_ok or not is_offline):
+                    start_ts = inverter_state.get("start_ts", now_ts)
+                    duration_str = format_duration(now_ts - start_ts)
+                    start_time_str = get_italian_time_str(start_ts)
+                    end_time_str = get_italian_time_str(now_ts)
+                    prev_err = inverter_state.get("error_type", "OFFLINE/ANOMALIA")
 
-                if current_error_type:
+                    soc_display = soc if (soc is not None and soc > 0) else state[sn].get("last_known_soc")
+                    battery_str = f"\n🔋 Batteria: <b>{soc_display:.0f}%</b>" if soc_display is not None else ""
+
+                    print(f"[+] Invio ripristino per {display_name} (durata: {duration_str})")
+                    send_telegram(
+                        f"✅ <b>RIPRISTINO: INVERTER TORNATO OPERATIVO</b>\n\n"
+                        f"📍 <b>{display_name}</b>\n"
+                        f"🔢 Seriale: <code>{sn}</code>\n"
+                        f"🟢 Lo stato di <b>{prev_err}</b> è rientrato!\n"
+                        f"⏱️ <b>Durata anomalia:</b> {duration_str} (dalle {start_time_str} alle {end_time_str})\n"
+                        f"⚡ Potenza Solare Attuale: <b>{solar_w} W</b>"
+                        f"{battery_str}"
+                    )
+
+                    state[sn].update({
+                        "in_error": False,
+                        "last_resolved": now_ts,
+                        "zero_count": 0
+                    })
+                else:
+                    state[sn]["zero_count"] = zero_count
                     if not was_in_error:
-                        state[sn].update({
-                            "in_error": True,
-                            "error_type": current_error_type,
-                            "start_ts": now_ts,
-                            "display_name": display_name,
-                            "zero_count": zero_count
-                        })
-                        start_time_str = get_italian_time_str(now_ts)
-                        send_telegram(
-                            f"{current_error_title}\n\n"
-                            f"📍 <b>{display_name}</b>\n"
-                            f"🔢 Seriale: <code>{sn}</code>\n\n"
-                            f"{current_error_msg}\n\n"
-                            f"⚡ Potenza Attuale: <b>{solar_w} W</b>\n"
-                            f"🕒 Inizio anomalia: <b>{start_time_str}</b>"
-                        )
-                    else:
-                        state[sn]["zero_count"] = zero_count
-                        dur_str = format_duration(now_ts - inverter_state.get("start_ts", now_ts))
-                        print(f"[-] {display_name} ancora in anomalia ({current_error_type}) da {dur_str}.")
-                else:
-                    if was_in_error:
-                        start_ts = inverter_state.get("start_ts", now_ts)
-                        duration_str = format_duration(now_ts - start_ts)
-                        start_time_str = get_italian_time_str(start_ts)
-                        end_time_str = get_italian_time_str(now_ts)
-                        prev_err = inverter_state.get("error_type", "OFFLINE/ANOMALIA")
-
-                        battery_str = f"\n🔋 Batteria: <b>{soc:.0f}%</b>" if soc is not None and soc > 0 else ""
-
-                        print(f"[+] Invio ripristino per {display_name} (durata: {duration_str})")
-                        send_telegram(
-                            f"✅ <b>RIPRISTINO: INVERTER TORNATO OPERATIVO</b>\n\n"
-                            f"📍 <b>{display_name}</b>\n"
-                            f"🔢 Seriale: <code>{sn}</code>\n"
-                            f"🟢 Lo stato di <b>{prev_err}</b> è rientrato!\n"
-                            f"⏱️ <b>Durata anomalia:</b> {duration_str} (dalle {start_time_str} alle {end_time_str})\n"
-                            f"⚡ Potenza Solare Attuale: <b>{solar_w} W</b>"
-                            f"{battery_str}"
-                        )
-
-                        state[sn].update({
-                            "in_error": False,
-                            "last_resolved": now_ts,
-                            "zero_count": 0
-                        })
-                    else:
-                        state[sn]["zero_count"] = zero_count
                         state[sn]["in_error"] = False
 
-        except Exception as e:
-            print(f"[-] Errore lettura {plant_name}: {e}")
-            traceback.print_exc()
+    return coords
+
 
 def format_monthly_report(now_rome: datetime, month_key: str, month_data: dict) -> str:
     month_num = int(month_key.split("-")[1])
@@ -479,7 +448,8 @@ def format_monthly_report(now_rome: datetime, month_key: str, month_data: dict) 
 
     return msg
 
-def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
+
+def handle_reports(now_rome: datetime, daily_stats: list, state: dict, coords: tuple):
     today_str = now_rome.strftime("%Y-%m-%d")
     month_key = now_rome.strftime("%Y-%m")
     last_daily_date = state.get("last_daily_report_date")
@@ -490,10 +460,9 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
     if month_key not in state["monthly"]:
         state["monthly"][month_key] = {}
 
-    # 1. REPORT GIORNALIERO (alle 21:00 o successive)
     if now_rome.hour >= 21 and last_daily_date != today_str and daily_stats:
         print("[*] Generazione del Report Giornaliero...")
-        
+
         for item in daily_stats:
             sn = item["sn"]
             if sn not in state["monthly"][month_key]:
@@ -519,7 +488,6 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
         tot_production = sum(item["e_today"] for item in daily_stats)
         tot_grid = sum(item["e_to_grid"] for item in daily_stats)
         tot_user = sum(item["e_to_user"] for item in daily_stats)
-
         tot_val_saved = tot_user * PRICE_KWH_SAVED
         tot_val_grid = tot_grid * PRICE_KWH_GRID
         tot_val_day = tot_val_saved + tot_val_grid
@@ -531,7 +499,7 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
             prod = item["e_today"]
             grid = item["e_to_grid"]
             user = item["e_to_user"]
-            
+
             pct_user = round((user / prod * 100), 1) if prod > 0 else 0
             pct_grid = round((grid / prod * 100), 1) if prod > 0 else 0
 
@@ -562,7 +530,7 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
         if len(daily_stats) > 1:
             tot_pct_user = round((tot_user / tot_production * 100), 1) if tot_production > 0 else 0
             tot_pct_grid = round((tot_grid / tot_production * 100), 1) if tot_production > 0 else 0
-            
+
             msg += "━━━━━━━━━━━━━━━━━━━━\n"
             msg += "🌟 <b>TOTALE COMPLESSIVO</b>\n"
             msg += f"☀️ Produzione Totale: <b>{tot_production:.2f} kWh</b>\n"
@@ -571,7 +539,7 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
             msg += f"💶 <b>Valore Economico Oggi: ~{tot_val_day:.2f} €</b>\n"
             msg += f"   <i>(Risparmio bolletta: ~{tot_val_saved:.2f} € | Rimborso GSE: ~{tot_val_grid:.2f} €)</i>\n\n"
 
-        forecast_str = get_solar_forecast()
+        forecast_str = get_solar_forecast(coords[0], coords[1])
         if forecast_str:
             msg += f"🌤️ <b>Previsione Solare Domani:</b>\n{forecast_str}\n"
 
@@ -579,7 +547,6 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
         state["last_daily_report_date"] = today_str
         print("[+] Report Giornaliero inviato!")
 
-        # 2. REPORT MENSILE (Inviato l'ultimo giorno del mese alle 21:00)
         last_day_of_month = calendar.monthrange(now_rome.year, now_rome.month)[1]
         if now_rome.day == last_day_of_month and last_monthly_date != month_key:
             print("[*] Generazione del Report Mensile...")
@@ -588,143 +555,28 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict):
             state["last_monthly_report_date"] = month_key
             print("[+] Report Mensile inviato con successo!")
 
-def handle_telegram_commands(live_data: list, state: dict):
-    """Gestisce i comandi interattivi inviati dall'utente al Bot Telegram"""
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        return
-
-    last_update_id = state.get("last_telegram_update_id", 0)
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getUpdates?offset={last_update_id + 1}&timeout=3"
-
-    try:
-        res = requests.get(url, timeout=10)
-        if res.status_code != 200:
-            return
-        updates = res.json().get("result", [])
-        if not updates:
-            return
-
-        for update in updates:
-            up_id = update.get("update_id", 0)
-            if up_id > last_update_id:
-                state["last_telegram_update_id"] = up_id
-
-            msg_obj = update.get("message", {})
-            chat_id = str(msg_obj.get("chat", {}).get("id", ""))
-            text = str(msg_obj.get("text", "")).strip().lower()
-
-            if chat_id != str(TELEGRAM_CHAT_ID):
-                continue
-
-            print(f"[+] Ricevuto comando Telegram: '{text}' da chat {chat_id}")
-
-            if text.startswith("/status") or text.startswith("/ora") or text.startswith("/live"):
-                tot_w = sum(x.get("solar_w", 0) for x in live_data)
-                tot_grid = sum(x.get("p_grid_w", 0) for x in live_data)
-                tot_load = sum(x.get("p_load_w", 0) for x in live_data)
-                
-                resp = f"⚡ <b>STATO IN TEMPO REALE</b> ({get_italian_time_str()})\n\n"
-                for item in live_data:
-                    resp += f"📍 <b>{item['label']}</b>\n"
-                    fault_code = item.get("fault_code", 0)
-                    inv_status_str = str(item.get("inv_status", "")).strip()
-
-                    if item.get("is_offline"):
-                        resp += "🔴 <b>Stato:</b> <i>OFFLINE (Disconnesso)</i>\n"
-                    elif fault_code not in [0, "0", None, "", "00"]:
-                        fault_name, fault_detail = get_fault_description(fault_code)
-                        resp += f"⚠️ <b>ALLARME GUASTO: {fault_name} (Codice {fault_code})</b>\n"
-                        resp += f"   🛑 <i>{fault_detail}</i>\n"
-                    elif inv_status_str == "3":
-                        resp += "⚠️ <b>Stato:</b> <b>IN BLOCCO / GUASTO (Fault)</b>\n"
-                        resp += "   🛑 <i>L'inverter è in stato di errore/blocco interno.</i>\n"
-                    else:
-                        resp += "🟢 <b>Stato:</b> <i>Operativo</i>\n"
-
-                    if not item.get("is_offline"):
-                        resp += f"☀️ Solare: <b>{item['solar_w']} W</b>\n"
-                        resp += f"🏠 Casa: <b>{item['p_load_w']} W</b> | 🔌 Rete: <b>{item['p_grid_w']} W</b>\n"
-                        soc = item.get("soc")
-                        if soc is not None:
-                            resp += f"🔋 Batteria: <b>{soc:.0f}%</b> ({item.get('v_bat')}V)\n"
-                    resp += "\n"
-
-                if len(live_data) > 1:
-                    resp += "━━━━━━━━━━━━━━━━━━━━\n"
-                    resp += f"☀️ <b>Produzione Totale: {tot_w:.0f} W</b>\n"
-                    resp += f"🏠 Consumo Casa: {tot_load:.0f} W | 🔌 Immessa: {tot_grid:.0f} W\n"
-                send_telegram(resp, chat_id)
-
-            elif text.startswith("/batteria") or text.startswith("/batt"):
-                resp = f"🔋 <b>STATO BATTERIE</b> ({get_italian_time_str()})\n\n"
-                for item in live_data:
-                    resp += f"📍 <b>{item['label']}</b>\n"
-                    soc = item.get("soc")
-                    last_soc = item.get("last_known_soc")
-                    if soc is not None and not item.get("is_offline"):
-                        resp += f"🔋 Carica Attuale: <b>{soc:.0f}%</b>\n"
-                        resp += f"⚡ Tensione: <b>{item.get('v_bat')} V</b>\n"
-                        resp += f"📥 Caricata oggi: <b>{item.get('e_charge', 0):.1f} kWh</b>\n"
-                        resp += f"📤 Scaricata oggi: <b>{item.get('e_discharge', 0):.1f} kWh</b>\n\n"
-                    elif last_soc is not None:
-                        resp += f"🔋 Carica: <b>{last_soc:.0f}%</b> <i>(ultimo valore noto - Offline)</i>\n\n"
-                    else:
-                        resp += "🔴 <i>Dato non disponibile (Offline)</i>\n\n"
-                send_telegram(resp, chat_id)
-
-            elif text.startswith("/oggi") or text.startswith("/report"):
-                tot_prod = sum(x.get("e_today", 0) for x in live_data)
-                tot_grid = sum(x.get("e_to_grid", 0) for x in live_data)
-                tot_user = sum(x.get("e_to_user", 0) for x in live_data)
-                val_day = (tot_user * PRICE_KWH_SAVED) + (tot_grid * PRICE_KWH_GRID)
-
-                resp = f"📊 <b>REPORT PARZIALE DI OGGI</b> ({get_italian_time_str()})\n\n"
-                for item in live_data:
-                    resp += f"📍 <b>{item['label']}</b>\n"
-                    resp += f"☀️ Prodotto: <b>{item.get('e_today', 0):.2f} kWh</b>\n"
-                    resp += f"🏠 Autoconsumo: <b>{item.get('e_to_user', 0):.2f} kWh</b>\n"
-                    resp += f"🔌 In Rete: <b>{item.get('e_to_grid', 0):.2f} kWh</b>\n\n"
-
-                if len(live_data) > 1:
-                    resp += "━━━━━━━━━━━━━━━━━━━━\n"
-                    resp += f"☀️ <b>Totale Prodotto: {tot_prod:.2f} kWh</b>\n"
-                    resp += f"🏠 Autoconsumo: {tot_user:.2f} kWh | 🔌 In Rete: {tot_grid:.2f} kWh\n"
-                    resp += f"💶 <b>Valore generato finora: ~{val_day:.2f} €</b>\n"
-                send_telegram(resp, chat_id)
-
-            elif text.startswith("/help") or text.startswith("/start"):
-                help_msg = (
-                    "🤖 <b>COMANDI DISPONIBILI DEL BOT</b>\n\n"
-                    "⚡ <b>/status</b> - Potenza in tempo reale, consumi e rete\n"
-                    "📊 <b>/oggi</b> - Produzione parziale e valore economico odierno\n"
-                    "🔋 <b>/batteria</b> - Percentuale e salute accumulatori\n"
-                    "ℹ️ <b>/help</b> - Mostra questo messaggio di aiuto"
-                )
-                send_telegram(help_msg, chat_id)
-
-    except Exception as e:
-        print(f"[-] Errore gestione comandi Telegram: {e}")
 
 def main():
     now_rome = datetime.now(TZ_ROME)
-    print(f"Avvio monitoraggio Growatt (Ora Italiana: {now_rome.strftime('%Y-%m-%d %H:%M:%S')})")
-    is_daytime = 9 <= now_rome.hour < 18
+    print(f"Avvio monitoraggio Growatt V1 (Ora Italiana: {now_rome.strftime('%Y-%m-%d %H:%M:%S')})")
 
+    if not GROWATT_API_TOKEN:
+        print("[-] ERRORE: GROWATT_API_TOKEN non configurato nei Secrets!")
+        return
+
+    is_daytime = 9 <= now_rome.hour < 18
     state = load_state()
     live_data = []
     daily_stats = []
 
-    for acc in ACCOUNTS:
-        check_account(acc, is_daytime, state, live_data, daily_stats)
+    api = growattServer.OpenApiV1(token=GROWATT_API_TOKEN)
+    coords = check_all_plants(api, is_daytime, state, live_data, daily_stats)
 
-    # 1. Controllo e invio Report Giornaliero e Mensile
-    handle_reports(now_rome, daily_stats, state)
-
-    # 2. Gestione eventuali comandi interattivi ricevuti su Telegram
-    handle_telegram_commands(live_data, state)
+    handle_reports(now_rome, daily_stats, state, coords)
 
     save_state(state)
     print("\n[+] Controllo completato con successo.")
+
 
 if __name__ == "__main__":
     main()
