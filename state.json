@@ -14,10 +14,10 @@
     "start_ts": 1795624843.101466,
     "display_name": "Impianto 2 (KWK1CKJ4NW) - QCM0DA70BL",
     "zero_count": 0,
-    "last_known_soc": 7.0,
+    "last_known_soc": 6.0,
     "last_resolved": 1795626071.9472241
   },
-  "last_daily_report_date": "2026-11-25",
+  "last_daily_report_date": "2026-12-18",
   "monthly": {
     "2026-09": {
       "QCM0DA70C6": {
@@ -183,7 +183,30 @@
         ]
       }
     },
-    "2026-12": {}
+    "2026-12": {
+      "QCM0DA70C6": {
+        "label": "Impianto 1 (Dario) - QCM0DA70C6",
+        "production": 2.1,
+        "to_grid": 0.1,
+        "to_user": 1.1,
+        "charge": 1.6,
+        "discharge": 0.5,
+        "days": [
+          "2026-12-18"
+        ]
+      },
+      "QCM0DA70BL": {
+        "label": "Impianto 2 (Rita) - QCM0DA70BL",
+        "production": 2.3,
+        "to_grid": 0.0,
+        "to_user": 1.8,
+        "charge": 1.4,
+        "discharge": 0.0,
+        "days": [
+          "2026-12-18"
+        ]
+      }
+    }
   },
   "mismatch_count": 9,
   "last_telegram_update_id": 499964515,
