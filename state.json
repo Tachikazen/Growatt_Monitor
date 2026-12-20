@@ -17,7 +17,7 @@
     "last_known_soc": 8.0,
     "last_resolved": 1795626071.9472241
   },
-  "last_daily_report_date": "2026-12-19",
+  "last_daily_report_date": "2026-12-20",
   "monthly": {
     "2026-09": {
       "QCM0DA70C6": {
@@ -186,26 +186,28 @@
     "2026-12": {
       "QCM0DA70C6": {
         "label": "Impianto 1 (Dario) - QCM0DA70C6",
-        "production": 7.8,
+        "production": 9.9,
         "to_grid": 0.2,
-        "to_user": 6.5,
-        "charge": 4.5,
-        "discharge": 3.4,
+        "to_user": 8.2,
+        "charge": 5.8,
+        "discharge": 4.0,
         "days": [
           "2026-12-18",
-          "2026-12-19"
+          "2026-12-19",
+          "2026-12-20"
         ]
       },
       "QCM0DA70BL": {
         "label": "Impianto 2 (Rita) - QCM0DA70BL",
-        "production": 8.3,
+        "production": 10.6,
         "to_grid": 0.1,
-        "to_user": 4.8,
-        "charge": 6.3,
-        "discharge": 0.7,
+        "to_user": 9.5,
+        "charge": 6.8,
+        "discharge": 3.1,
         "days": [
           "2026-12-18",
-          "2026-12-19"
+          "2026-12-19",
+          "2026-12-20"
         ]
       }
     }
