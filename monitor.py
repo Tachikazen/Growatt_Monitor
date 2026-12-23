@@ -244,6 +244,7 @@ def check_all_plants(api, is_daytime: bool, state: dict, live_data: list, daily_
             solar_w = round(ppv if ppv > 0 else (ppv1 + ppv2), 1)
 
             p_grid_w = round(safe_float(energy_data.get("pacToGridTotal") or energy_data.get("pacToGridR")), 1)
+            p_from_grid_w = round(safe_float(energy_data.get("pacToUserTotal") or energy_data.get("pacToUserR")), 1)
             p_load_w = round(safe_float(energy_data.get("plocalLoadTotal") or energy_data.get("plocalLoadR")), 1)
 
             soc_raw = energy_data.get("soc") if energy_data.get("soc") is not None else energy_data.get("bmsSOC")
@@ -257,6 +258,7 @@ def check_all_plants(api, is_daytime: bool, state: dict, live_data: list, daily_
             # Dati energetici odierni (kWh)
             e_today = round(safe_float(energy_data.get("epvtoday") or energy_data.get("epvToday")), 2)
             e_to_grid = round(safe_float(energy_data.get("etoGridToday")), 2)
+            e_from_grid = round(safe_float(energy_data.get("etoUserToday")), 2)
             e_self = safe_float(energy_data.get("eselftoday"))
             if e_self == 0.0 and e_today > 0 and e_today >= e_to_grid:
                 e_self = round(e_today - e_to_grid, 2)
@@ -276,11 +278,13 @@ def check_all_plants(api, is_daytime: bool, state: dict, live_data: list, daily_
                 "label": display_name,
                 "solar_w": solar_w,
                 "p_grid_w": p_grid_w,
+                "p_from_grid_w": p_from_grid_w,
                 "p_load_w": p_load_w,
                 "soc": soc,
                 "v_bat": v_bat,
                 "e_today": e_today,
                 "e_to_grid": e_to_grid,
+                "e_from_grid": e_from_grid,
                 "e_to_user": e_to_user,
                 "e_charge": e_charge,
                 "e_discharge": e_discharge,
@@ -295,8 +299,8 @@ def check_all_plants(api, is_daytime: bool, state: dict, live_data: list, daily_
 
             print(f"[+] {display_name}:")
             print(f"    - Solare: {solar_w} W (P1: {ppv1}W, P2: {ppv2}W)")
-            print(f"    - Rete: {p_grid_w} W | Casa: {p_load_w} W | Batteria: {soc}% ({v_bat}V)")
-            print(f"    - Energia Oggi: {e_today} kWh (Rete: {e_to_grid} kWh, Autoconsumo: {e_to_user} kWh)")
+            print(f"    - Rete: Immessa {p_grid_w} W / Prelievo {p_from_grid_w} W | Casa: {p_load_w} W | Batteria: {soc}% ({v_bat}V)")
+            print(f"    - Energia Oggi: {e_today} kWh (Immessa: {e_to_grid} kWh, Autoconsumo: {e_to_user} kWh, Da Rete: {e_from_grid} kWh)")
             print(f"    - Stato: '{inv_status}' ({status_text}) | Guasto: {fault_code} | Lost: {is_offline}")
 
             inverter_state = state.get(sn, {})
@@ -398,6 +402,7 @@ def format_monthly_report(now_rome: datetime, month_key: str, month_data: dict) 
 
     tot_prod = 0.0
     tot_grid = 0.0
+    tot_from_grid = 0.0
     tot_user = 0.0
 
     msg = f"🏆 <b>REPORT MENSILE FOTOVOLTAICO - {month_name.upper()} {year_num}</b>\n"
@@ -407,6 +412,7 @@ def format_monthly_report(now_rome: datetime, month_key: str, month_data: dict) 
         label = d.get("label", sn)
         prod = d.get("production", 0.0)
         grid = d.get("to_grid", 0.0)
+        from_grid = d.get("from_grid", 0.0)
         user = d.get("to_user", 0.0)
         charge = d.get("charge", 0.0)
         num_days = len(d.get("days", [])) or 1
@@ -421,12 +427,14 @@ def format_monthly_report(now_rome: datetime, month_key: str, month_data: dict) 
 
         tot_prod += prod
         tot_grid += grid
+        tot_from_grid += from_grid
         tot_user += user
 
         msg += f"📍 <b>{label}</b>\n"
         msg += f"☀️ Produzione Mese: <b>{prod:.2f} kWh</b> (Media: {avg_daily:.1f} kWh/gg)\n"
         msg += f"🏠 Autoconsumo: <b>{user:.2f} kWh</b> ({pct_user}%)\n"
         msg += f"🔌 Immessa in Rete: <b>{grid:.2f} kWh</b> ({pct_grid}%)\n"
+        msg += f"⚡ Prelevata da Rete: <b>{from_grid:.2f} kWh</b>\n"
         if charge > 0:
             msg += f"🔋 Batteria: <b>{charge:.1f} kWh</b> accumulati\n"
         msg += f"💰 Valore Economico: <b>~{val_tot:.2f} €</b> (Risparmio: {val_saved:.2f}€ | GSE: {val_grid:.2f}€)\n\n"
@@ -437,12 +445,14 @@ def format_monthly_report(now_rome: datetime, month_key: str, month_data: dict) 
         tot_val_saved = tot_user * PRICE_KWH_SAVED
         tot_val_grid = tot_grid * PRICE_KWH_GRID
         tot_val = tot_val_saved + tot_val_grid
+        tot_cost_grid = tot_from_grid * PRICE_KWH_SAVED
 
         msg += "━━━━━━━━━━━━━━━━━━━━\n"
         msg += "🌟 <b>TOTALE MENSILE COMPLESSIVO</b>\n"
         msg += f"☀️ Produzione Totale: <b>{tot_prod:.2f} kWh</b>\n"
         msg += f"🏠 Autoconsumo Totale: <b>{tot_user:.2f} kWh</b> ({tot_pct_user}%)\n"
         msg += f"🔌 Immissione Totale: <b>{tot_grid:.2f} kWh</b> ({tot_pct_grid}%)\n"
+        msg += f"⚡ Prelevata da Rete Totale: <b>{tot_from_grid:.2f} kWh</b> (~{tot_cost_grid:.2f} €)\n"
         msg += f"💶 <b>VALORE TOTALE GENERATO: ~{tot_val:.2f} €</b>\n"
         msg += f"   <i>(Risparmio in bolletta: ~{tot_val_saved:.2f} € | Rimborso GSE: ~{tot_val_grid:.2f} €)</i>\n"
 
@@ -470,6 +480,7 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict, coords: t
                     "label": item["label"],
                     "production": 0.0,
                     "to_grid": 0.0,
+                    "from_grid": 0.0,
                     "to_user": 0.0,
                     "charge": 0.0,
                     "discharge": 0.0,
@@ -481,16 +492,19 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict, coords: t
                 m_entry["days"].append(today_str)
                 m_entry["production"] = round(m_entry["production"] + item["e_today"], 2)
                 m_entry["to_grid"] = round(m_entry["to_grid"] + item["e_to_grid"], 2)
+                m_entry["from_grid"] = round(m_entry.get("from_grid", 0.0) + item.get("e_from_grid", 0.0), 2)
                 m_entry["to_user"] = round(m_entry["to_user"] + item["e_to_user"], 2)
                 m_entry["charge"] = round(m_entry["charge"] + item.get("e_charge", 0.0), 2)
                 m_entry["discharge"] = round(m_entry["discharge"] + item.get("e_discharge", 0.0), 2)
 
         tot_production = sum(item["e_today"] for item in daily_stats)
         tot_grid = sum(item["e_to_grid"] for item in daily_stats)
+        tot_from_grid = sum(item.get("e_from_grid", 0.0) for item in daily_stats)
         tot_user = sum(item["e_to_user"] for item in daily_stats)
         tot_val_saved = tot_user * PRICE_KWH_SAVED
         tot_val_grid = tot_grid * PRICE_KWH_GRID
         tot_val_day = tot_val_saved + tot_val_grid
+        tot_cost_grid = tot_from_grid * PRICE_KWH_SAVED
 
         date_formatted = now_rome.strftime("%d/%m/%Y")
         msg = f"📊 <b>REPORT GIORNALIERO FOTOVOLTAICO</b>\n📅 <i>{date_formatted}</i>\n\n"
@@ -498,6 +512,7 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict, coords: t
         for item in daily_stats:
             prod = item["e_today"]
             grid = item["e_to_grid"]
+            from_grid = item.get("e_from_grid", 0.0)
             user = item["e_to_user"]
 
             pct_user = round((user / prod * 100), 1) if prod > 0 else 0
@@ -507,6 +522,7 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict, coords: t
             msg += f"☀️ Produzione: <b>{prod:.2f} kWh</b>\n"
             msg += f"🏠 Autoconsumo: <b>{user:.2f} kWh</b> ({pct_user}%)\n"
             msg += f"🔌 Immessa in Rete: <b>{grid:.2f} kWh</b> ({pct_grid}%)\n"
+            msg += f"⚡ Prelevata da Rete: <b>{from_grid:.2f} kWh</b>\n"
 
             soc_val = item.get("soc")
             is_offline = item.get("is_offline", False)
@@ -536,6 +552,7 @@ def handle_reports(now_rome: datetime, daily_stats: list, state: dict, coords: t
             msg += f"☀️ Produzione Totale: <b>{tot_production:.2f} kWh</b>\n"
             msg += f"🏠 Autoconsumo Totale: <b>{tot_user:.2f} kWh</b> ({tot_pct_user}%)\n"
             msg += f"🔌 Immissione Totale: <b>{tot_grid:.2f} kWh</b> ({tot_pct_grid}%)\n"
+            msg += f"⚡ Prelevata da Rete: <b>{tot_from_grid:.2f} kWh</b> (~{tot_cost_grid:.2f} €)\n"
             msg += f"💶 <b>Valore Economico Oggi: ~{tot_val_day:.2f} €</b>\n"
             msg += f"   <i>(Risparmio bolletta: ~{tot_val_saved:.2f} € | Rimborso GSE: ~{tot_val_grid:.2f} €)</i>\n\n"
 
