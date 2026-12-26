@@ -185,6 +185,10 @@ def get_live_data():
             if e_self == 0.0 and e_today > 0 and e_today >= e_to_grid:
                 e_self = round(e_today - e_to_grid, 2)
             e_to_user = round(e_self, 2)
+            e_load = round(safe_float(energy_data.get("elocalLoadToday")), 2)
+            if e_load <= 0.0:
+                e_load = round(e_to_user + e_from_grid, 2)
+            e_autoconsumo = round(min(e_load, max(e_to_user, max(0.0, e_load - e_from_grid))), 2) if e_load > 0 else e_to_user
 
             e_charge = round(safe_float(energy_data.get("echarge1Today")), 2)
             e_discharge = round(safe_float(energy_data.get("edischarge1Today")), 2)
@@ -201,7 +205,8 @@ def get_live_data():
                 "e_today": e_today,
                 "e_to_grid": e_to_grid,
                 "e_from_grid": e_from_grid,
-                "e_to_user": e_to_user,
+                "e_to_user": e_autoconsumo,
+                "e_load": e_load,
                 "e_charge": e_charge,
                 "e_discharge": e_discharge,
                 "fault_code": fault_code,
@@ -290,6 +295,8 @@ class handler(BaseHTTPRequestHandler):
                     tot_grid = sum(x.get("p_grid_w", 0) for x in data)
                     tot_from_grid = sum(x.get("p_from_grid_w", 0) for x in data)
                     tot_load = sum(x.get("p_load_w", 0) for x in data)
+                    tot_self_w = round(max(0.0, tot_load - tot_from_grid), 1)
+                    tot_pct_cov = round((tot_self_w / tot_load * 100), 1) if tot_load > 0 else 0.0
 
                     resp = f"⚡ <b>STATO FOTOVOLTAICO GROWATT</b> ({now_str})\n\n"
                     for item in data:
@@ -310,19 +317,30 @@ class handler(BaseHTTPRequestHandler):
                             resp += "🟢 <b>Stato:</b> <i>Operativo</i>\n"
 
                         if not item.get("is_offline"):
-                            resp += f"☀️ Solare: <b>{item['solar_w']} W</b>\n"
-                            resp += f"🏠 Casa: <b>{item['p_load_w']} W</b>\n"
-                            resp += f"🔌 Immessa: <b>{item['p_grid_w']} W</b> | ⚡ Da Rete: <b>{item['p_from_grid_w']} W</b>\n"
+                            load_w = item["p_load_w"]
+                            self_w = round(max(0.0, load_w - item["p_from_grid_w"]), 1)
+                            pct_cov = round((self_w / load_w * 100), 1) if load_w > 0 else 0.0
+
+                            resp += f"☀️ Produzione: <b>{item['solar_w']} W</b>\n"
+                            resp += f"🏠 Consumo Istantaneo: <b>{load_w} W</b>\n"
+                            resp += f"⚡ Autoconsumo: <b>{self_w} W</b> ({pct_cov}% del consumo)\n"
                             soc = item.get("soc")
                             if soc is not None:
                                 resp += f"🔋 Batteria: <b>{soc:.0f}%</b> ({item['v_bat']}V)\n"
+                            resp += "🔌 Rete:\n"
+                            resp += f"   • Immesso: <b>{item['p_grid_w']} W</b>\n"
+                            resp += f"   • Prelevato: <b>{item['p_from_grid_w']} W</b>\n"
                         resp += "\n"
 
                     if len(data) > 1:
                         resp += "━━━━━━━━━━━━━━━━━━━━\n"
-                        resp += f"☀️ <b>Produzione Totale: {tot_w:.0f} W</b>\n"
-                        resp += f"🏠 Consumo Casa: {tot_load:.0f} W\n"
-                        resp += f"🔌 Immessa: {tot_grid:.0f} W | ⚡ Da Rete: {tot_from_grid:.0f} W\n"
+                        resp += "🌟 <b>TOTALE IMPIANTI</b>\n"
+                        resp += f"☀️ Produzione: <b>{tot_w:.0f} W</b>\n"
+                        resp += f"🏠 Consumo Istantaneo: <b>{tot_load:.0f} W</b>\n"
+                        resp += f"⚡ Autoconsumo: <b>{tot_self_w:.0f} W</b> ({tot_pct_cov}% del consumo)\n"
+                        resp += "🔌 Rete:\n"
+                        resp += f"   • Immesso: <b>{tot_grid:.0f} W</b>\n"
+                        resp += f"   • Prelevato: <b>{tot_from_grid:.0f} W</b>\n"
 
                     self.reply_telegram(chat_id, resp)
 
@@ -349,22 +367,35 @@ class handler(BaseHTTPRequestHandler):
                     tot_grid = sum(x.get("e_to_grid", 0) for x in data)
                     tot_from_grid = sum(x.get("e_from_grid", 0) for x in data)
                     tot_user = sum(x.get("e_to_user", 0) for x in data)
+                    tot_load = sum(x.get("e_load", 0) for x in data)
+                    tot_pct_cov = round((tot_user / tot_load * 100), 1) if tot_load > 0 else 0.0
                     val_day = (tot_user * PRICE_KWH_SAVED) + (tot_grid * PRICE_KWH_GRID)
                     cost_grid = tot_from_grid * PRICE_KWH_SAVED
 
                     resp = f"📊 <b>REPORT PARZIALE OGGI</b> ({now_str})\n\n"
                     for item in data:
+                        load = item.get("e_load", 0.0)
+                        user = item.get("e_to_user", 0.0)
+                        pct_cov = round((user / load * 100), 1) if load > 0 else 0.0
+
                         resp += f"📍 <b>{item['label']}</b>\n"
-                        resp += f"☀️ Prodotto: <b>{item['e_today']:.2f} kWh</b>\n"
-                        resp += f"🏠 Autoconsumo: <b>{item['e_to_user']:.2f} kWh</b>\n"
-                        resp += f"🔌 Immessa in Rete: <b>{item['e_to_grid']:.2f} kWh</b>\n"
-                        resp += f"⚡ Prelevata da Rete: <b>{item['e_from_grid']:.2f} kWh</b>\n\n"
+                        resp += f"☀️ Produzione: <b>{item['e_today']:.2f} kWh</b>\n"
+                        resp += f"🏠 Consumo Totale: <b>{load:.2f} kWh</b>\n"
+                        resp += f"⚡ Autoconsumo: <b>{user:.2f} kWh</b> ({pct_cov}% del consumo)\n"
+                        resp += f"🔋 Batteria: <b>{item['soc']:.0f}%</b> (Carica: {item['e_charge']:.1f} kWh | Scarica: {item['e_discharge']:.1f} kWh)\n"
+                        resp += "🔌 Rete:\n"
+                        resp += f"   • Immesso: <b>{item['e_to_grid']:.2f} kWh</b>\n"
+                        resp += f"   • Prelevato: <b>{item['e_from_grid']:.2f} kWh</b>\n\n"
 
                     if len(data) > 1:
                         resp += "━━━━━━━━━━━━━━━━━━━━\n"
-                        resp += f"☀️ <b>Totale Prodotto: {tot_prod:.2f} kWh</b>\n"
-                        resp += f"🏠 Autoconsumo: {tot_user:.2f} kWh | 🔌 Immessa: {tot_grid:.2f} kWh\n"
-                        resp += f"⚡ Prelevata da Rete: <b>{tot_from_grid:.2f} kWh</b> (~{cost_grid:.2f} €)\n"
+                        resp += "🌟 <b>TOTALE OGGI</b>\n"
+                        resp += f"☀️ Produzione: <b>{tot_prod:.2f} kWh</b>\n"
+                        resp += f"🏠 Consumo Totale: <b>{tot_load:.2f} kWh</b>\n"
+                        resp += f"⚡ Autoconsumo: <b>{tot_user:.2f} kWh</b> ({tot_pct_cov}% del consumo)\n"
+                        resp += "🔌 Rete:\n"
+                        resp += f"   • Immesso: <b>{tot_grid:.2f} kWh</b>\n"
+                        resp += f"   • Prelevato: <b>{tot_from_grid:.2f} kWh</b> (~{cost_grid:.2f} €)\n"
                         resp += f"💶 <b>Valore generato finora: ~{val_day:.2f} €</b>\n"
                     self.reply_telegram(chat_id, resp)
 
