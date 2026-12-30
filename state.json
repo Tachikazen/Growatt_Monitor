@@ -9,13 +9,13 @@
     "display_name": "Impianto 1 (KWK1CKJ4NT) - QCM0DA70C6"
   },
   "QCM0DA70BL": {
-    "in_error": true,
+    "in_error": false,
     "error_type": "OFFLINE",
     "start_ts": 1798644655.7478986,
     "display_name": "Impianto 2 (Rita) - QCM0DA70BL",
     "zero_count": 0,
-    "last_known_soc": 18.0,
-    "last_resolved": 1795626071.9472241
+    "last_known_soc": 16.0,
+    "last_resolved": 1798645838.0699108
   },
   "last_daily_report_date": "2026-12-29",
   "monthly": {
