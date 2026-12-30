@@ -3,7 +3,7 @@
     "in_error": false,
     "last_resolved": 1795626069.3030546,
     "zero_count": 0,
-    "last_known_soc": 9.0,
+    "last_known_soc": 8.0,
     "error_type": "PRODUZIONE_ZERO",
     "start_ts": 1795624840.3325684,
     "display_name": "Impianto 1 (KWK1CKJ4NT) - QCM0DA70C6"
@@ -17,7 +17,7 @@
     "last_known_soc": 8.0,
     "last_resolved": 1798645838.0699108
   },
-  "last_daily_report_date": "2026-12-29",
+  "last_daily_report_date": "2026-12-30",
   "monthly": {
     "2026-09": {
       "QCM0DA70C6": {
@@ -186,11 +186,11 @@
     "2026-12": {
       "QCM0DA70C6": {
         "label": "Impianto 1 (Dario) - QCM0DA70C6",
-        "production": 67.6,
+        "production": 70.5,
         "to_grid": 0.8,
-        "to_user": 60.6,
-        "charge": 33.7,
-        "discharge": 26.1,
+        "to_user": 63.0,
+        "charge": 34.9,
+        "discharge": 26.6,
         "days": [
           "2026-12-18",
           "2026-12-19",
@@ -203,18 +203,19 @@
           "2026-12-26",
           "2026-12-27",
           "2026-12-28",
-          "2026-12-29"
+          "2026-12-29",
+          "2026-12-30"
         ],
-        "from_grid": 97.1,
-        "local_load": 60.7
+        "from_grid": 113.5,
+        "local_load": 79.5
       },
       "QCM0DA70BL": {
         "label": "Impianto 2 (Rita) - QCM0DA70BL",
-        "production": 70.2,
-        "to_grid": 0.6,
-        "to_user": 54.3,
-        "charge": 47.8,
-        "discharge": 21.5,
+        "production": 73.3,
+        "to_grid": 0.7,
+        "to_user": 61.2,
+        "charge": 48.3,
+        "discharge": 25.2,
         "days": [
           "2026-12-18",
           "2026-12-19",
@@ -227,10 +228,11 @@
           "2026-12-26",
           "2026-12-27",
           "2026-12-28",
-          "2026-12-29"
+          "2026-12-29",
+          "2026-12-30"
         ],
-        "from_grid": 12.0,
-        "local_load": 18.6
+        "from_grid": 14.9,
+        "local_load": 27.9
       }
     }
   },
