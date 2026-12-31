@@ -236,7 +236,8 @@
         "from_grid": 26.4,
         "local_load": 40.1
       }
-    }
+    },
+    "2027-01": {}
   },
   "mismatch_count": 9,
   "last_telegram_update_id": 499964515,
