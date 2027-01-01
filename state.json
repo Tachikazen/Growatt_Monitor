@@ -17,7 +17,7 @@
     "last_known_soc": 7.0,
     "last_resolved": 1798645838.0699108
   },
-  "last_daily_report_date": "2026-12-31",
+  "last_daily_report_date": "2027-01-01",
   "monthly": {
     "2026-09": {
       "QCM0DA70C6": {
@@ -237,7 +237,34 @@
         "local_load": 40.1
       }
     },
-    "2027-01": {}
+    "2027-01": {
+      "QCM0DA70C6": {
+        "label": "Impianto 1 (Dario) - QCM0DA70C6",
+        "production": 3.4,
+        "to_grid": 0.0,
+        "from_grid": 14.4,
+        "to_user": 2.8,
+        "local_load": 17.2,
+        "charge": 1.5,
+        "discharge": 0.7,
+        "days": [
+          "2027-01-01"
+        ]
+      },
+      "QCM0DA70BL": {
+        "label": "Impianto 2 (Rita) - QCM0DA70BL",
+        "production": 3.5,
+        "to_grid": 0.0,
+        "from_grid": 7.7,
+        "to_user": 3.0,
+        "local_load": 10.2,
+        "charge": 1.9,
+        "discharge": 0.5,
+        "days": [
+          "2027-01-01"
+        ]
+      }
+    }
   },
   "mismatch_count": 9,
   "last_telegram_update_id": 499964515,
